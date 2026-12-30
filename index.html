@@ -135,6 +135,32 @@
   .tag{font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:6px;margin-right:6px;white-space:nowrap}
   .tag.bad{background:#fdeded;color:#c0392b}
   .tag.good{background:#eafaf3;color:#0d8a5c}
+
+  /* ---- 浏览题库 ---- */
+  .btool{display:flex;gap:8px;align-items:center;margin:2px 0 12px}
+  .tabs{display:flex;gap:6px;background:#e9eef7;border-radius:11px;padding:3px;flex:0 0 auto}
+  .btab{font-size:12.5px;font-weight:600;color:#5d6d86;padding:6px 10px;border-radius:9px;white-space:nowrap}
+  .btab.on{background:#fff;color:#2f62e0;box-shadow:0 1px 4px rgba(34,48,74,.08)}
+  .search{flex:1;min-width:0;background:#fff;border:1px solid #e3e9f4;border-radius:11px;padding:8px 12px;
+    font-size:14px;color:#16202c;outline:none;font-family:inherit}
+  .search::placeholder{color:#9aa6b8}
+  .bcount{font-size:12.5px;color:#7b8798;margin:0 0 10px}
+  .bcard{background:#fff;border-radius:14px;padding:13px 14px 10px;margin-bottom:10px;box-shadow:0 1px 2px rgba(20,33,54,.05)}
+  .bhead{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+  .bno{font-size:11.5px;font-weight:700;color:#2f62e0;background:#eaf1ff;border-radius:6px;padding:2px 8px}
+  .bno.b{color:#7a4bc4;background:#f2ecfd}
+  .bq{font-size:15px;font-weight:600;line-height:1.6;word-break:break-word}
+  .bopt{display:flex;gap:7px;font-size:13.5px;color:#3a4759;margin-top:5px;line-height:1.55;word-break:break-word}
+  .bopt i{font-style:normal;font-weight:700;color:#8c98aa;flex:0 0 12px}
+  .bopt.on{color:#0d8a5c;font-weight:600}
+  .bopt.on i{color:#0d8a5c}
+  .bans{margin-top:9px;background:#f3f9f5;border:1px solid #d9f0e4;color:#0d8a5c;border-radius:9px;
+    padding:7px 10px;font-size:13px;line-height:1.6;word-break:break-word}
+  .bans b{color:#08704a}
+  .bgo{display:flex;justify-content:flex-end;margin-top:7px}
+  .bgo button{font-size:12.5px;padding:5px 12px;border-radius:8px;border:1px solid #d9e3f5;
+    background:#f6f9ff;color:#2f62e0;font-weight:600;font-family:inherit}
+  .bempty{text-align:center;color:#8b97a8;font-size:13.5px;padding:30px 0}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
@@ -188,6 +214,7 @@ function render(){
   if(route.name==='home') sc.innerHTML = viewHome();
   else if(route.name==='practice') sc.innerHTML = viewPractice();
   else if(route.name==='result') sc.innerHTML = viewResult();
+  else if(route.name==='browse'){ sc.innerHTML = viewBrowse(); renderBrowseList(); }
   const box = sc.querySelector('.scroll'); if(box) box.scrollTop = 0;
   if(route.name==='practice' && mode==='test' && S.test && !S.test.done) startTimer();
 }
@@ -211,10 +238,12 @@ function viewHome(){
     ${modeCard('seq','📖','#3a7bfd','顺序练习','按题库原顺序，选择→填空依次过一遍', pctOf(S.seq))}
     ${modeCard('rnd','🔀','#8b5cf6','乱序练习','全题库随机打乱，避免记题号位置', pctOf(S.rnd))}
     ${modeCard('test','⏱','#f08a24','模拟测试','随机 50 选择 + 10 填空，限时 45 分钟', S.test && S.test.done ? 100 : 0)}
+    ${browseCard()}
     <div class="card" style="margin-top:14px;font-size:13px;color:#6b7889;line-height:1.75">
       <b style="color:#22304a">使用说明</b><br>
       · 题目右上角“查看答案”小按钮可临时看参考答案，3 秒后自动消失，看过的题会打上标记；<br>
       · 选择题点选即判对错，填空题核对后自评“答对/答错”；<br>
+      · “浏览题库”可不答题直接翻全部 210 题与答案，支持按关键词/题号搜；<br>
       · 进度自动保存在本机，退出后可接着上次的位置继续；<br>
       · 模考交卷后给出分数与错题回顾。
     </div>
@@ -231,6 +260,90 @@ function modeCard(k, ic, color, t, d, p){
     </div>
     <div class="go">›</div>
   </div>`;
+}
+function browseCard(){
+  return `<div class="mode" onclick="openBrowse()">
+    <div class="ic" style="background:linear-gradient(135deg,#12a8a0,#12a8a0cc)">📚</div>
+    <div style="flex:1;min-width:0">
+      <h3>浏览题库</h3><p>不答题，直接翻全部题目和答案，支持搜索</p>
+    </div>
+    <div class="go">›</div>
+  </div>`;
+}
+
+/* ---------------- 浏览题库 ---------------- */
+let BROWSE = {kind:'all', kw:''};
+function openBrowse(){ go('browse'); }
+function viewBrowse(){
+  return `
+  <div class="topbar">
+    <div class="back" onclick="go('home')">‹</div>
+    <div class="title">浏览题库 · 共 ${TOTAL} 题</div>
+  </div>
+  <div class="scroll">
+    <div class="btool">
+      <div class="tabs">
+        <div class="btab on" data-k="all" onclick="setKind('all')">全部</div>
+        <div class="btab" data-k="c" onclick="setKind('c')">选择 ${DATA.choice.length}</div>
+        <div class="btab" data-k="b" onclick="setKind('b')">填空 ${DATA.blank.length}</div>
+      </div>
+      <input class="search" id="bkw" placeholder="搜题干 / 题号" value="${esc(BROWSE.kw)}" oninput="setKw(this.value)">
+    </div>
+    <div class="bcount" id="bcount"></div>
+    <div id="blist"></div>
+    <div style="height:14px"></div>
+  </div>`;
+}
+function browseRows(){
+  const kw = (BROWSE.kw||'').trim().toLowerCase();
+  const out = [];
+  ITEMS.forEach((it,gi)=>{
+    if(BROWSE.kind==='c' && it.type!=='c') return;
+    if(BROWSE.kind==='b' && it.type!=='b') return;
+    if(kw){
+      const hay = (it.q+' '+(it.opts?it.opts.join(' '):'')+' '+it.ans+' '+it.no).toLowerCase();
+      if(hay.indexOf(kw)<0) return;
+    }
+    out.push({it:it, gi:gi});
+  });
+  return out;
+}
+function renderBrowseList(){
+  const el = document.getElementById('blist'); if(!el) return;
+  const rows = browseRows();
+  const cnt = document.getElementById('bcount');
+  if(cnt) cnt.textContent = '共 ' + rows.length + ' 题' + (BROWSE.kw ? '（关键词：' + BROWSE.kw + '）' : '');
+  if(!rows.length){ el.innerHTML = '<div class="bempty">没有匹配的题目</div>'; return; }
+  el.innerHTML = rows.map(function(o){
+    const it = o.it;
+    let inner = '<div class="bq">' + (it.type==='c' ? esc(it.q) : nbsp(it.q)) + '</div>';
+    if(it.type==='c'){
+      inner += it.opts.map(function(txt,k){
+        const L = LET[k];
+        return '<div class="bopt' + (L===it.ans?' on':'') + '"><i>' + L + '</i><div>' + esc(txt) + '</div></div>';
+      }).join('');
+      inner += '<div class="bans">答案：<b>' + it.ans + '</b> · ' + esc(it.opts[LET.indexOf(it.ans)]||'') + '</div>';
+    } else {
+      inner += '<div class="bans">答案：<b>' + esc(it.ans) + '</b></div>';
+    }
+    inner += '<div class="bgo"><button onclick="practiceAt(' + o.gi + ')">练习此题 ›</button></div>';
+    return '<div class="bcard"><div class="bhead"><span class="bno' + (it.type==='b'?' b':'') + '">' +
+      (it.type==='c'?'选择题 ':'填空题 ') + it.no + '</span></div>' + inner + '</div>';
+  }).join('');
+}
+function setKind(k){
+  BROWSE.kind = k;
+  Array.prototype.forEach.call(document.querySelectorAll('.btab'), function(el){
+    el.classList.toggle('on', el.getAttribute('data-k')===k);
+  });
+  renderBrowseList();
+}
+function setKw(v){ BROWSE.kw = v; renderBrowseList(); }
+function practiceAt(gi){
+  mode = 'seq';
+  if(!S.seq){ S.seq = newSeq(); save(); }
+  const k = S.seq.order.indexOf(gi);
+  go('practice', {i: k>=0 ? k : 0});
 }
 
 /* ---------------- 开始 ---------------- */

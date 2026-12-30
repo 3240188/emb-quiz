@@ -1,4 +1,4 @@
-const CACHE = 'embquiz-v1';
+const CACHE = 'embquiz-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
