@@ -1,5 +1,5 @@
-const CACHE = 'embquiz-v5';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'embquiz-v6';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './fig/q1-hw.webp', './fig/q1-sw.webp', './fig/q2-hw.webp', './fig/q2-sw.webp', './fig/q3-hw.webp', './fig/q3-sw.webp', './fig/q4-hw.webp', './fig/q4-sw.webp'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(() => {})));
