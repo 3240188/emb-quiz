@@ -161,6 +161,7 @@
   .bgo button{font-size:12.5px;padding:5px 12px;border-radius:8px;border:1px solid #d9e3f5;
     background:#f6f9ff;color:#2f62e0;font-weight:600;font-family:inherit}
   .bempty{text-align:center;color:#8b97a8;font-size:13.5px;padding:30px 0}
+  .btn.danger{border:1px solid #f2cfcf;background:#fff6f6;color:#c0392b;font-weight:600}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
@@ -184,8 +185,9 @@ const TOTAL = ITEMS.length;
 const KEY = 'emq_v1';
 let S = loadStore();
 function loadStore(){
-  try{ return Object.assign({seq:null,rnd:null,test:null,stat:{right:0,wrong:0},last:null}, JSON.parse(localStorage.getItem(KEY)||'{}')); }
-  catch(e){ return {seq:null,rnd:null,test:null,stat:{right:0,wrong:0},last:null}; }
+  const base = {seq:null,rnd:null,test:null,wrong:null,fixed:{},stat:{right:0,wrong:0},last:null};
+  try{ return Object.assign(base, JSON.parse(localStorage.getItem(KEY)||'{}')); }
+  catch(e){ return base; }
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;} return a; }
@@ -201,8 +203,40 @@ function newTest(){
 
 let route = {name:'home'};
 let mode = 'seq';
+
+/* ---------------- 错题集 ---------------- */
+function collectWrong(){
+  const hit = {};
+  function scan(s, choiceOnly){
+    if(!s || !s.order || !s.ans) return;
+    s.order.forEach(function(gi,k){
+      const it = ITEMS[gi]; if(!it) return;
+      if(choiceOnly && it.type!=='c') return;
+      const a = s.ans[k];
+      if(a==null) return;
+      if(it.type==='c'){ if(a!==it.ans) hit[gi] = true; }
+      else if(a==='__wrong__') hit[gi] = true;
+    });
+  }
+  scan(S.seq); scan(S.rnd); scan(S.test, true);
+  const fixed = S.fixed || {};
+  return Object.keys(hit).map(Number).filter(function(gi){ return !fixed[gi]; }).sort(function(a,b){ return a-b; });
+}
+function wrongCount(){ return collectWrong().length; }
+function markFixed(gi){ if(!S.fixed) S.fixed = {}; S.fixed[gi] = true; save(); }
+function clearFixed(gi){ if(S.fixed) delete S.fixed[gi]; save(); }
+function startWrong(){
+  const list = collectWrong();
+  if(!list.length){
+    alert('错题集现在是空的。\n先去顺序练习、乱序练习或模考里做几道，答错的题会自动收进来。');
+    return;
+  }
+  S.wrong = newState(list); save();
+  mode = 'wrong'; go('practice',{i:0});
+}
+function resetWrong(){ S.wrong = null; save(); }
 function go(name, extra){ route = Object.assign({name:name}, extra||{}); render(); }
-function st(){ return mode==='seq' ? S.seq : (mode==='rnd' ? S.rnd : S.test); }
+function st(){ return mode==='seq' ? S.seq : (mode==='rnd' ? S.rnd : (mode==='wrong' ? S.wrong : S.test)); }
 function curIdx(){ return route.i!=null ? route.i : st().i; }
 function setIdx(i){ st().i = i; save(); route.i = i; }
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -231,6 +265,7 @@ function viewHome(){
     <div class="statbar">
       <div class="stat"><b>${done}</b><span>顺序已练</span></div>
       <div class="stat"><b>${rate}%</b><span>累计正确率</span></div>
+      <div class="stat"><b>${wrongCount()}</b><span>错题待练</span></div>
       <div class="stat"><b>${S.last && S.last.score!=null ? S.last.score : '—'}</b><span>上次模考</span></div>
     </div>
   </div>
@@ -238,15 +273,18 @@ function viewHome(){
     ${modeCard('seq','📖','#3a7bfd','顺序练习','按题库原顺序，选择→填空依次过一遍', pctOf(S.seq))}
     ${modeCard('rnd','🔀','#8b5cf6','乱序练习','全题库随机打乱，避免记题号位置', pctOf(S.rnd))}
     ${modeCard('test','⏱','#f08a24','模拟测试','随机 50 选择 + 10 填空，限时 45 分钟', S.test && S.test.done ? 100 : 0)}
+    ${wrongCard()}
     ${browseCard()}
     <div class="card" style="margin-top:14px;font-size:13px;color:#6b7889;line-height:1.75">
       <b style="color:#22304a">使用说明</b><br>
       · 题目右上角“查看答案”小按钮可临时看参考答案，3 秒后自动消失，看过的题会打上标记；<br>
       · 选择题点选即判对错，填空题核对后自评“答对/答错”；<br>
+      · “专练错题”只抽你答错的题，答对一次即自动移出错题集；<br>
       · “浏览题库”可不答题直接翻全部 210 题与答案，支持按关键词/题号搜；<br>
       · 进度自动保存在本机，退出后可接着上次的位置继续；<br>
       · 模考交卷后给出分数与错题回顾。
     </div>
+    <button class="btn danger" style="width:100%;margin-top:14px" onclick="clearAll()">清空全部记录</button>
     <div style="height:14px"></div>
   </div>`;
 }
@@ -270,6 +308,23 @@ function browseCard(){
     <div class="go">›</div>
   </div>`;
 }
+function wrongCard(){
+  const n = wrongCount();
+  return `<div class="mode" onclick="startWrong()">
+    <div class="ic" style="background:linear-gradient(135deg,#e5484d,#e5484dcc)">🎯</div>
+    <div style="flex:1;min-width:0">
+      <h3>专练错题</h3><p>${n ? '只做错的 '+n+' 道，答对一次自动移出' : '还没有错题，先去练几道'}</p>
+    </div>
+    <div class="go">›</div>
+  </div>`;
+}
+function clearAll(){
+  if(!confirm('确定清空全部记录？\n\n练习进度、累计正确率、模考成绩和错题集都会删除，无法恢复。')) return;
+  try{ localStorage.removeItem(KEY); }catch(e){}
+  S = loadStore();
+  mode = 'seq';
+  go('home');
+}
 
 /* ---------------- 浏览题库 ---------------- */
 let BROWSE = {kind:'all', kw:''};
@@ -286,6 +341,7 @@ function viewBrowse(){
         <div class="btab on" data-k="all" onclick="setKind('all')">全部</div>
         <div class="btab" data-k="c" onclick="setKind('c')">选择 ${DATA.choice.length}</div>
         <div class="btab" data-k="b" onclick="setKind('b')">填空 ${DATA.blank.length}</div>
+        <div class="btab" data-k="w" onclick="setKind('w')">错题 ${wrongCount()}</div>
       </div>
       <input class="search" id="bkw" placeholder="搜题干 / 题号" value="${esc(BROWSE.kw)}" oninput="setKw(this.value)">
     </div>
@@ -296,10 +352,12 @@ function viewBrowse(){
 }
 function browseRows(){
   const kw = (BROWSE.kw||'').trim().toLowerCase();
+  const wset = BROWSE.kind==='w' ? collectWrong() : null;
   const out = [];
   ITEMS.forEach((it,gi)=>{
     if(BROWSE.kind==='c' && it.type!=='c') return;
     if(BROWSE.kind==='b' && it.type!=='b') return;
+    if(wset && wset.indexOf(gi)<0) return;
     if(kw){
       const hay = (it.q+' '+(it.opts?it.opts.join(' '):'')+' '+it.ans+' '+it.no).toLowerCase();
       if(hay.indexOf(kw)<0) return;
@@ -363,6 +421,7 @@ function viewPractice(){
   const s = st(), i = curIdx(), it = ITEMS[s.order[i]], total = s.order.length;
   const ans = s.ans[i], peeked = !!s.peek[i], doneN = Object.keys(s.ans).length;
   const isTest = (mode==='test');
+  const mastered = (mode==='wrong' && !!ans && ((it.type==='c' && ans===it.ans) || ans==='__right__'));
   let body = '';
 
   if(it.type==='c'){
@@ -401,7 +460,7 @@ function viewPractice(){
   return `
   <div class="topbar">
     <div class="back" onclick="backHome()">‹</div>
-    <div class="title">${isTest?'模拟测试':(mode==='seq'?'顺序练习':'乱序练习')} · 已答 ${doneN}/${total}</div>
+    <div class="title">${isTest?'模拟测试':(mode==='seq'?'顺序练习':(mode==='rnd'?'乱序练习':'错题专练'))} · 已答 ${doneN}/${total}</div>
     ${isTest?'<div class="timer" id="timer">45:00</div>':''}
     ${isTest?'<div class="back" onclick="openSheet()">▦</div>':''}
   </div>
@@ -412,6 +471,7 @@ function viewPractice(){
       <div class="qhead">
         <span class="qno">${it.type==='c' ? '选择题 '+it.no : '填空题 '+it.no}</span>
         ${peeked ? '<span class="pill" style="background:#fff8ec;color:#c07a12">已查看</span>' : ''}
+        ${mastered ? '<span class="pill" style="background:#eafaf3;color:#0d8a5c">已掌握</span>' : ''}
       </div>
       <div class="qtext">${qtext}</div>
       ${body}
@@ -431,6 +491,7 @@ function pick(L){
   if(s.ans[i]) return;
   s.ans[i] = L;
   if(L===it.ans) S.stat.right++; else S.stat.wrong++;
+  if(L===it.ans) markFixed(s.order[i]); else clearFixed(s.order[i]);
   save(); render();
 }
 function revealBlank(){
@@ -449,6 +510,7 @@ function setBlank(v){
   } else if(prev!==v){
     if(v==='__right__'){ S.stat.right++; S.stat.wrong--; } else { S.stat.wrong++; S.stat.right--; }
   }
+  if(v==='__right__') markFixed(s.order[i]); else clearFixed(s.order[i]);
   save(); render();
 }
 function step(d){
