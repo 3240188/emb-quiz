@@ -213,18 +213,50 @@ const ITEMS = [];
 DATA.choice.forEach(c => ITEMS.push({type:'c', no:c.no, q:c.q, opts:c.opts, ans:c.ans}));
 DATA.blank.forEach(b => ITEMS.push({type:'b', no:b.no, q:b.q, ans:b.ans}));
 const TOTAL = ITEMS.length;
+const GROUPS = [
+  {key:'a', t:'选择一组', r:'1–50', ic:'①', from:0, to:50, color:'#3a7bfd'},
+  {key:'b', t:'选择二组', r:'51–100', ic:'②', from:50, to:100, color:'#12a8a0'},
+  {key:'c', t:'选择三组', r:'101–150', ic:'③', from:100, to:150, color:'#f08a24'},
+  {key:'d', t:'填空一组', r:'1–60', ic:'📝', from:150, to:210, color:'#8b5cf6'}
+];
 
 const KEY = 'emq_v1';
 let S = loadStore();
+function groupRange(g){ const a=[]; for(let x=g.from;x<g.to;x++) a.push(x); return a; }
+(function normalize(){
+  if(!S.seqG || typeof S.seqG!=='object') S.seqG = {a:null,b:null,c:null,d:null};
+  GROUPS.forEach(function(g){ if(!(g.key in S.seqG)) S.seqG[g.key]=null; });
+  if(!S.curG || !(S.curG in S.seqG)) S.curG='a';
+  if(S.seq && S.seq.order){
+    GROUPS.forEach(function(g){
+      if(S.seqG[g.key]) return;
+      const ns = newState(groupRange(g));
+      const oi = (typeof S.seq.i === 'number') ? S.seq.i : 0;
+      if(oi >= g.from && oi < g.to) ns.i = Math.min(g.to-g.from-1, Math.max(0, oi - g.from));
+      S.seq.order.forEach(function(gi,k){
+        if(gi<g.from || gi>=g.to) return;
+        const k2 = gi-g.from;
+        if(S.seq.ans[k]!=null) ns.ans[k2]=S.seq.ans[k];
+        if(S.seq.note[k]!=null) ns.note[k2]=S.seq.note[k];
+        if(S.seq.rev[k]) ns.rev[k2]=true;
+        if(S.seq.peek[k]) ns.peek[k2]=true;
+      });
+      S.seqG[g.key]=ns;
+    });
+    delete S.seq;
+  }
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+})();
 function loadStore(){
-  const base = {seq:null,rnd:null,test:null,wrong:null,fixed:{},stat:{right:0,wrong:0},last:null};
+  const base = {seqG:{a:null,b:null,c:null,d:null},curG:'a',rnd:null,test:null,wrong:null,fixed:{},stat:{right:0,wrong:0},last:null};
   try{ return Object.assign(base, JSON.parse(localStorage.getItem(KEY)||'{}')); }
   catch(e){ return base; }
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;} return a; }
 function newState(order){ return {order:order, i:0, ans:{}, note:{}, rev:{}, peek:{}}; }
-function newSeq(){ return newState(ITEMS.map((_,i)=>i)); }
+function newSeq(){ return newState(groupRange(GROUPS[0])); }
+function seqDone(){ return GROUPS.reduce(function(a,g){ return a + (S.seqG[g.key] ? Object.keys(S.seqG[g.key].ans).length : 0); }, 0); }
 function newRnd(){ return newState(shuffle(ITEMS.map((_,i)=>i))); }
 function newTest(){
   const cs = shuffle(DATA.choice.map((_,i)=>i)).slice(0,50);
@@ -250,7 +282,8 @@ function collectWrong(){
       else if(a==='__wrong__') hit[gi] = true;
     });
   }
-  scan(S.seq); scan(S.rnd); scan(S.test, true);
+  GROUPS.forEach(function(g){ scan(S.seqG[g.key]); });
+  scan(S.rnd); scan(S.test, true);
   const fixed = S.fixed || {};
   return Object.keys(hit).map(Number).filter(function(gi){ return !fixed[gi]; }).sort(function(a,b){ return a-b; });
 }
@@ -268,7 +301,7 @@ function startWrong(){
 }
 function resetWrong(){ S.wrong = null; save(); }
 function go(name, extra){ route = Object.assign({name:name}, extra||{}); render(); }
-function st(){ return mode==='seq' ? S.seq : (mode==='rnd' ? S.rnd : (mode==='wrong' ? S.wrong : S.test)); }
+function st(){ return mode==='seq' ? S.seqG[S.curG] : (mode==='rnd' ? S.rnd : (mode==='wrong' ? S.wrong : S.test)); }
 function curIdx(){ return route.i!=null ? route.i : st().i; }
 function setIdx(i){ st().i = i; save(); route.i = i; }
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -282,13 +315,14 @@ function render(){
   else if(route.name==='result') sc.innerHTML = viewResult();
   else if(route.name==='browse'){ sc.innerHTML = viewBrowse(); renderBrowseList(); }
   else if(route.name==='essay'){ sc.innerHTML = viewEssay(); }
+  else if(route.name==='seqgroups'){ sc.innerHTML = viewSeqGroups(); }
   const box = sc.querySelector('.scroll'); if(box) box.scrollTop = 0;
   if(route.name==='practice' && mode==='test' && S.test && !S.test.done) startTimer();
 }
 
 /* ---------------- 首页 ---------------- */
 function viewHome(){
-  const done = S.seq ? Object.keys(S.seq.ans).length : 0;
+  const done = seqDone();
   const r = S.stat.right, w = S.stat.wrong;
   const rate = (r+w) ? Math.round(r/(r+w)*100) : 0;
   return `
@@ -303,7 +337,7 @@ function viewHome(){
     </div>
   </div>
   <div class="scroll" style="padding-top:4px">
-    ${modeCard('seq','📖','#3a7bfd','顺序练习','按题库原顺序，选择→填空依次过一遍', pctOf(S.seq))}
+    ${modeCard('seq','📖','#3a7bfd','顺序练习','分 4 组：选择 3 组 × 50 题 + 填空 60 题', Math.round(seqDone()/TOTAL*100))}
     ${modeCard('rnd','🔀','#8b5cf6','乱序练习','全题库随机打乱，避免记题号位置', pctOf(S.rnd))}
     ${modeCard('test','⏱','#f08a24','模拟测试','随机 50 选择 + 10 填空，限时 45 分钟', S.test && S.test.done ? 100 : 0)}
     ${wrongCard()}
@@ -321,6 +355,37 @@ function viewHome(){
     <button class="btn danger" style="width:100%;margin-top:14px" onclick="clearAll()">清空全部记录</button>
     <div style="height:14px"></div>
   </div>`;
+}
+function viewSeqGroups(){
+  const rows = GROUPS.map(function(g){
+    const s = S.seqG[g.key];
+    const tot = g.to - g.from;
+    const n = s ? Object.keys(s.ans).length : 0;
+    const p = Math.round(n/tot*100);
+    const label = !s ? '未开始' : (n>=tot ? '已完成 ✓' : '练到第 '+(s.i+1)+' 题 · 已答 '+n+'/'+tot);
+    return `<div class="mode" onclick="startGroup('${g.key}')">
+      <div class="ic" style="background:linear-gradient(135deg,${g.color},${g.color}cc)">${g.ic}</div>
+      <div style="flex:1;min-width:0">
+        <h3>${g.t}</h3><p>第 ${g.r} 题 · ${label}</p>
+        <div style="margin-top:8px;height:4px;background:#eef1f6;border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:${p}%;background:${g.color}"></i></div>
+      </div>
+      <div class="go">›</div>
+    </div>`;
+  }).join('');
+  return `
+  <div class="topbar"><div class="back" onclick="go('home')">‹</div><div class="title">顺序练习 · 分 4 组</div></div>
+  <div class="scroll">
+    <div class="muted" style="padding:2px 4px 6px;line-height:1.7">选择题 150 道分三组，填空题 60 道单独一组，每组独立记进度，共 ${seqDone()}/${TOTAL} 题。</div>
+    ${rows}
+    <div style="height:14px"></div>
+  </div>`;
+}
+function startGroup(key){
+  const g = GROUPS.filter(function(x){ return x.key===key; })[0];
+  if(!g) return;
+  S.curG = key; mode = 'seq';
+  if(!S.seqG[key]) S.seqG[key] = newState(groupRange(g));
+  save(); go('practice',{i:S.seqG[key].i});
 }
 function pctOf(s){ return s ? Math.round(Object.keys(s.ans).length/s.order.length*100) : 0; }
 function modeCard(k, ic, color, t, d, p){
@@ -528,16 +593,19 @@ function setKind(k){
 }
 function setKw(v){ BROWSE.kw = v; renderBrowseList(); }
 function practiceAt(gi){
-  mode = 'seq';
-  if(!S.seq){ S.seq = newSeq(); save(); }
-  const k = S.seq.order.indexOf(gi);
-  go('practice', {i: k>=0 ? k : 0});
+  const g = GROUPS.filter(function(x){ return gi>=x.from && gi<x.to; })[0];
+  if(!g) return;
+  S.curG = g.key; mode = 'seq';
+  if(!S.seqG[g.key]) S.seqG[g.key] = newState(groupRange(g));
+  const k = gi - g.from;
+  S.seqG[g.key].i = k;
+  save(); go('practice', {i:k});
 }
 
 /* ---------------- 开始 ---------------- */
 function startMode(k){
   mode = k;
-  if(k==='seq'){ if(!S.seq) { S.seq = newSeq(); save(); } go('practice',{i:S.seq.i}); }
+  if(k==='seq'){ go('seqgroups'); }
   else if(k==='rnd'){ if(!S.rnd) { S.rnd = newRnd(); save(); } go('practice',{i:S.rnd.i}); }
   else {
     const hasOld = S.test && S.test.done;
@@ -590,7 +658,7 @@ function viewPractice(){
   return `
   <div class="topbar">
     <div class="back" onclick="backHome()">‹</div>
-    <div class="title">${isTest?'模拟测试':(mode==='seq'?'顺序练习':(mode==='rnd'?'乱序练习':'错题专练'))} · 已答 ${doneN}/${total}</div>
+    <div class="title">${isTest?'模拟测试':(mode==='seq'?('顺序练习 · '+(GROUPS.filter(function(x){return x.key===S.curG;})[0]||{t:''}).t):(mode==='rnd'?'乱序练习':'错题专练'))} · 已答 ${doneN}/${total}</div>
     ${isTest?'<div class="timer" id="timer">45:00</div>':''}
     ${isTest?'<div class="back" onclick="openSheet()">▦</div>':''}
   </div>
@@ -610,7 +678,7 @@ function viewPractice(){
   </div>
   <div class="footbar">
     <button class="btn ghost" ${i===0?'disabled':''} onclick="step(-1)">上一题</button>
-    <button class="btn primary" onclick="${(isTest && i===total-1) ? 'submitTest(false)' : 'step(1)'}">${(isTest && i===total-1) ? '交卷' : (i===total-1 ? '完成' : '下一题')}</button>
+    <button class="btn primary" onclick="${(isTest && i===total-1) ? 'submitTest(false)' : ((mode==='seq' && i===total-1) ? 'go(\'seqgroups\')' : 'step(1)')}">${(isTest && i===total-1) ? '交卷' : ((mode==='seq' && i===total-1) ? '完成本组' : (i===total-1 ? '完成' : '下一题'))}</button>
   </div>`;
 }
 
